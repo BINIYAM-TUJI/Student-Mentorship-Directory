@@ -42,7 +42,7 @@ public class GuiLauncher {
         } catch (Exception e) {
             // default look and feel is fine
         }
-        // managers first, then data: loadData() runs the expiry check on the request manager
+        // managers first, then data: loadData() rebuilds the waiting lists and runs expiry
         requests = new RequestManager(dir);
         sessions = new SessionManager(dir);
         engine = new MatchEngine(dir);
@@ -62,6 +62,9 @@ public class GuiLauncher {
             SeedData.load(dir);
             note("Could not read the data file, demo data loaded instead.");
         }
+        // the RequestManager was built before the data was loaded, so the saved
+        // waiting lists must be rebuilt now - otherwise waiting students never move up
+        requests.rebuildWaitlists();
         requests.expireOldRequests();
     }
 
@@ -128,6 +131,8 @@ public class GuiLauncher {
         b.addActionListener(e -> {
             try {
                 action.run();
+            } catch (DialogCancelledException c) {
+                note("Cancelled.");
             } catch (Exception ex) {
                 error("Problem: " + ex.getMessage());
             }
@@ -147,14 +152,21 @@ public class GuiLauncher {
 
     private static int askInt(String message, int min, int max) {
         while (true) {
-            String v = ask(message + " (" + min + "-" + max + "):");
+            // asked directly (not via ask()) so Cancel can be told apart from a blank answer
+            String v = JOptionPane.showInputDialog(frame, message + " (" + min + "-" + max + "):");
+            if (v == null) {   // Cancel or closed box: abort the action, never loop
+                throw new DialogCancelledException();
+            }
             try {
-                int n = Integer.parseInt(v);
+                int n = Integer.parseInt(v.trim());
                 if (n >= min && n <= max) return n;
             } catch (NumberFormatException e) { /* try again */ }
             error("Please enter a number from " + min + " to " + max + ".");
         }
     }
+
+    /** Cancel on a number dialog aborts the whole action instead of looping forever. */
+    private static class DialogCancelledException extends RuntimeException { }
 
     private static void say(String message) {
         JOptionPane.showMessageDialog(frame, message);
