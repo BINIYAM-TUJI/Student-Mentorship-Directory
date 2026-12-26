@@ -1,111 +1,103 @@
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.stream.Collectors;
+
 /**
- * Admin reports: demand, supply, activity and the mentor leaderboard.
- * Every method prints its report directly.
+ * Admin reports: demand, supply, activity, leaderboard + export to a text file. (Owner: Member 5)
+ * Final version adds the progress-report item "report export" (java.nio.file.Files.writeString)
+ * and builds the statistics with stream Collectors (groupingBy) instead of manual counting loops.
  */
 public class ReportGenerator {
 
-    public static void printActivity(DirectoryManager dir) {
-        int accepted = 0, pending = 0, waiting = 0, completed = 0, expired = 0, declined = 0;
-        for (int i = 0; i < dir.getRequestCount(); i++) {
-            switch (dir.getRequest(i).getStatus()) {
-                case ACCEPTED: accepted++; break;
-                case PENDING: pending++; break;
-                case WAITLISTED: waiting++; break;
-                case COMPLETED: completed++; break;
-                case EXPIRED: expired++; break;
-                case DECLINED: declined++; break;
-            }
-        }
-        System.out.println("--- Activity ---");
-        System.out.println("Students: " + dir.getStudents().length + " | Mentors: " + dir.getMentors().length);
-        System.out.println("Active mentorships: " + accepted + " | Pending: " + pending + " | Waiting list: " + waiting);
-        System.out.println("Completed: " + completed + " | Declined: " + declined + " | Expired: " + expired);
-        System.out.println("Sessions logged: " + dir.getSessionCount());
+    /** Topic -> number of requests, in the order the topics were first requested (stable ties). */
+    private static Map<String, Long> demandCounts(DirectoryManager dir) {
+        return dir.getRequests().stream()
+                .collect(Collectors.groupingBy(r -> r.getTopic().toLowerCase(),
+                        LinkedHashMap::new, Collectors.counting()));
     }
 
-    /** Counts requests per topic. Returns the topic names; counts go into the array passed in. */
-    private static String[] countTopics(DirectoryManager dir, int[] counts) {
-        String[] topics = new String[dir.getRequestCount()];
-        int used = 0;
-        for (int i = 0; i < dir.getRequestCount(); i++) {
-            String topic = dir.getRequest(i).getTopic();
-            int found = -1;
-            for (int j = 0; j < used; j++) {
-                if (topics[j].equalsIgnoreCase(topic)) found = j;
-            }
-            if (found >= 0) {
-                counts[found]++;
-            } else {
-                topics[used] = topic;
-                counts[used] = 1;
-                used++;
-            }
-        }
-        // selection sort, most requested first (both arrays move together)
-        for (int i = 0; i < used - 1; i++) {
-            int best = i;
-            for (int j = i + 1; j < used; j++) {
-                if (counts[j] > counts[best]) best = j;
-            }
-            int tempCount = counts[i];
-            counts[i] = counts[best];
-            counts[best] = tempCount;
-            String tempTopic = topics[i];
-            topics[i] = topics[best];
-            topics[best] = tempTopic;
-        }
-        String[] result = new String[used];
-        for (int i = 0; i < used; i++) result[i] = topics[i];
-        return result;
+    private static ArrayList<Map.Entry<String, Long>> sortedDemand(DirectoryManager dir) {
+        return demandCounts(dir).entrySet().stream()
+                .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
+                .collect(Collectors.toCollection(ArrayList::new));
     }
 
-    public static void printMostRequested(DirectoryManager dir) {
-        System.out.println("--- Most requested skills ---");
-        int[] counts = new int[dir.getRequestCount()];
-        String[] topics = countTopics(dir, counts);
-        if (topics.length == 0) System.out.println("No requests yet.");
-        for (int i = 0; i < topics.length; i++) {
-            System.out.printf("%-20s %d request(s)%n", topics[i], counts[i]);
+    public static String mostRequested(DirectoryManager dir) {
+        StringBuilder sb = new StringBuilder("--- Most requested skills ---\n");
+        ArrayList<Map.Entry<String, Long>> list = sortedDemand(dir);
+        if (list.isEmpty()) return sb.append("No requests yet.\n").toString();
+        for (Map.Entry<String, Long> e : list) {
+            sb.append(String.format("%-20s %d request(s)%n", e.getKey(), e.getValue()));
         }
+        return sb.toString();
     }
 
-    public static void printDemandVsSupply(DirectoryManager dir) {
-        System.out.println("--- Skill demand vs mentor supply ---");
-        System.out.printf("%-20s %-8s %-8s %s%n", "Skill", "Demand", "Mentors", "Status");
-        int[] counts = new int[dir.getRequestCount()];
-        String[] topics = countTopics(dir, counts);
-        for (int i = 0; i < topics.length; i++) {
+    public static String demandVsSupply(DirectoryManager dir) {
+        StringBuilder sb = new StringBuilder("--- Skill demand vs mentor supply ---\n");
+        sb.append(String.format("%-20s %-8s %-8s %s%n", "Skill", "Demand", "Mentors", "Status"));
+        for (Map.Entry<String, Long> e : sortedDemand(dir)) {
             int supply = 0;
-            for (Mentor m : dir.getMentors()) {
-                if (m.getSkillLevel(topics[i]) > 0) supply++;
-            }
-            String status = "OK";
-            if (supply == 0) status = "NO MENTORS - recruit!";
-            else if (counts[i] > supply * 2) status = "Short of mentors";
-            System.out.printf("%-20s %-8d %-8d %s%n", topics[i], counts[i], supply, status);
+            for (Mentor m : dir.getMentors()) if (m.getSkillLevel(e.getKey()) > 0) supply++;
+            String status = supply == 0 ? "NO MENTORS - recruit!"
+                    : (e.getValue() > supply * 2 ? "Short of mentors" : "OK");
+            sb.append(String.format("%-20s %-8d %-8d %s%n", e.getKey(), e.getValue(), supply, status));
         }
+        return sb.toString();
     }
 
-    public static void printLeaderboard(DirectoryManager dir) {
-        Mentor[] list = dir.getMentors();
-        // selection sort by (average rating x sessions), highest first
-        for (int i = 0; i < list.length - 1; i++) {
-            int best = i;
-            for (int j = i + 1; j < list.length; j++) {
-                if (strength(list[j]) > strength(list[best])) best = j;
-            }
-            Mentor temp = list[i];
-            list[i] = list[best];
-            list[best] = temp;
-        }
-        System.out.println("--- Mentor leaderboard ---");
-        for (int i = 0; i < list.length; i++) {
-            System.out.printf("%d. %-12s badge: %-9s sessions: %d  avg: %.1f%n", i + 1, list[i].getName(),
-                    list[i].getBadge(), list[i].getCompletedSessions(), list[i].getAverageRating());
-        }
+    public static String activitySummary(DirectoryManager dir, RequestManager rm) {
+        Map<RequestStatus, Long> counts = dir.getRequests().stream()
+                .collect(Collectors.groupingBy(MentorshipRequest::getStatus, Collectors.counting()));
+        long active = counts.getOrDefault(RequestStatus.ACCEPTED, 0L);
+        long pending = counts.getOrDefault(RequestStatus.PENDING, 0L);
+        long waiting = counts.getOrDefault(RequestStatus.WAITLISTED, 0L);
+        long completed = counts.getOrDefault(RequestStatus.COMPLETED, 0L);
+        long expired = counts.getOrDefault(RequestStatus.EXPIRED, 0L);
+        long declined = counts.getOrDefault(RequestStatus.DECLINED, 0L);
+        return "--- Activity ---\nStudents: " + dir.getStudents().size() + " | Mentors: " + dir.getMentors().size()
+                + " | Admins: " + dir.getAdministrators().size()
+                + "\nActive mentorships: " + active + " | Pending: " + pending + " | Waiting list: " + waiting
+                + "\nCompleted: " + completed + " | Declined: " + declined + " | Expired: " + expired
+                + "\nSessions logged: " + dir.getSessions().size() + "\n";
     }
 
-    private static double strength(Mentor m) {
-        return m.getAverageRating() * m.getCompletedSessions();
+    public static String leaderboard(DirectoryManager dir) {
+        StringBuilder sb = new StringBuilder("--- Mentor leaderboard ---\n");
+        ArrayList<Mentor> list = dir.getMentors().stream()
+                .sorted(Comparator.comparingDouble(
+                        (Mentor m) -> m.getAverageRating() * m.getCompletedSessions()).reversed())
+                .collect(Collectors.toCollection(ArrayList::new));
+        int rank = 1;
+        for (Mentor m : list) {
+            sb.append(String.format("%d. %-12s badge: %-9s sessions: %d  avg: %.1f%n", rank++, m.getName(),
+                    m.getBadge(), m.getCompletedSessions(), m.getAverageRating()));
+        }
+        return sb.toString();
+    }
+
+    /** All four reports in one string (used by the export and by the GUI). */
+    public static String allReports(DirectoryManager dir, RequestManager rm) {
+        return activitySummary(dir, rm) + "\n" + mostRequested(dir) + "\n"
+                + demandVsSupply(dir) + "\n" + leaderboard(dir);
+    }
+
+    /**
+     * Progress-report item: writes every report to a timestamped UTF-8 text file and
+     * returns the path it created, e.g. sit_reports_report_20261223_181500.txt.
+     */
+    public static Path exportToFile(DirectoryManager dir, RequestManager rm, String baseName) throws IOException {
+        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
+        Path out = Paths.get(baseName + "_report_" + LocalDateTime.now().format(fmt) + ".txt");
+        String content = "SIT Student Skills & Mentorship Directory - reports\n"
+                + "Exported: " + LocalDateTime.now().withNano(0) + "\n\n"
+                + allReports(dir, rm);
+        Files.writeString(out, content, StandardCharsets.UTF_8);
+        return out;
     }
 }
