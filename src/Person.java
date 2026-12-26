@@ -1,102 +1,86 @@
 import java.util.ArrayList;
+import java.util.Optional;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
- * Abstract parent of Student and Mentor. Holds what every person in the
- * directory has: ID, name, email and a list of skills.
+ * Abstract parent of Student, Mentor and Administrator. (Owner: Member 1)
+ * Final version adds: regex-based email validation, an Optional-based lookup and
+ * streams for the skill helpers (beyond-class constructs).
  */
 public abstract class Person {
+    /** Format check used at registration: needs name@domain.tld (java.util.regex.Pattern). */
+    public static final Pattern EMAIL_PATTERN =
+            Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
+
     private String id;
     private String name;
     private String email;
-    private ArrayList skills = new ArrayList();
+    private ArrayList<Skill> skills = new ArrayList<>();
 
     public Person(String id, String name, String email) {
-        this.id = Skill.clean(id);
-        this.name = Skill.clean(name);
-        this.email = Skill.clean(email).toLowerCase();
+        this.id = id.trim();
+        this.name = name.trim();
+        this.email = email.trim().toLowerCase();
+    }
+
+    public static boolean isValidEmail(String email) {
+        return email != null && EMAIL_PATTERN.matcher(email.trim()).matches();
     }
 
     public String getId() { return id; }
     public String getName() { return name; }
-    public void setName(String name) { this.name = Skill.clean(name); }
+    public void setName(String name) { this.name = name.trim(); }
     public String getEmail() { return email; }
-    public void setEmail(String email) { this.email = Skill.clean(email).toLowerCase(); }
-
-    public int getSkillCount() { return skills.size(); }
-    public Skill getSkill(int index) { return (Skill) skills.get(index); }
+    public void setEmail(String email) { this.email = email.trim().toLowerCase(); }
+    public ArrayList<Skill> getSkills() { return skills; }
 
     public Skill findSkill(String skillName) {
-        for (int i = 0; i < skills.size(); i++) {
-            Skill s = (Skill) skills.get(i);
-            if (s.getName().equalsIgnoreCase(skillName.trim())) return s;
-        }
-        return null;
+        return findSkillSafe(skillName).orElse(null);
+    }
+
+    /** Optional-returning variant: callers cannot forget the null check. */
+    public Optional<Skill> findSkillSafe(String skillName) {
+        return skills.stream()
+                .filter(s -> s.getName().equalsIgnoreCase(skillName.trim()))
+                .findFirst();
     }
 
     public int getSkillLevel(String skillName) {
-        Skill s = findSkill(skillName);
-        if (s == null) return 0;
-        return s.getLevel();
+        return findSkillSafe(skillName).map(Skill::getLevel).orElse(0);
     }
 
-    /** Adds a new skill, or changes the level if the skill already exists. */
     public void addOrUpdateSkill(String skillName, int level) {
-        Skill s = findSkill(skillName);
-        if (s == null) skills.add(new Skill(skillName, level));
-        else s.setLevel(level);
-    }
-
-    /** Overloaded version: adds an existing Skill object (keeps its endorsements). */
-    public void addOrUpdateSkill(Skill skill) {
-        skills.add(skill);
+        findSkillSafe(skillName).ifPresentOrElse(
+                s -> s.setLevel(level),
+                () -> skills.add(new Skill(skillName, level)));
     }
 
     public int totalEndorsements() {
-        int total = 0;
-        for (int i = 0; i < skills.size(); i++) total += ((Skill) skills.get(i)).getEndorsements();
-        return total;
+        return skills.stream().mapToInt(Skill::getEndorsements).sum();
     }
 
     public String skillsToFile() {
-        String text = "";
-        for (int i = 0; i < skills.size(); i++) {
-            if (i > 0) text += ",";
-            text += ((Skill) skills.get(i)).toFileString();
-        }
-        return text;
+        return skills.stream().map(Skill::toFileString).collect(Collectors.joining(","));
     }
 
     public void skillsFromFile(String text) {
+        skillsFromFile(text, true);
+    }
+
+    /** decodeFields=false reads legacy V1 files (raw, non-encoded skill names). */
+    public void skillsFromFile(String text, boolean decodeFields) {
         skills.clear();
-        if (text.length() == 0) return;
-        String[] parts = text.split(",");
-        for (int i = 0; i < parts.length; i++) skills.add(Skill.fromFileString(parts[i]));
+        if (text == null || text.isEmpty()) return;
+        for (String part : text.split(",")) skills.add(Skill.fromFileString(part, decodeFields));
     }
 
     public String skillsToText() {
-        if (skills.size() == 0) return "(none yet)";
-        String text = "";
-        for (int i = 0; i < skills.size(); i++) {
-            if (i > 0) text += ", ";
-            text += ((Skill) skills.get(i)).toString();
-        }
-        return text;
+        if (skills.isEmpty()) return "(none yet)";
+        return skills.stream().map(Skill::toString).collect(Collectors.joining(", "));
     }
 
-    /** Two people are equal when they have the same ID (overrides Object.equals). */
-    public boolean equals(Object other) {
-        if (other instanceof Person) {
-            return id.equals(((Person) other).getId());
-        }
-        return false;
-    }
-
-    public String toString() {
-        return getRole() + " " + id + " - " + name;
-    }
-
-    // Each subclass answers these differently (polymorphism).
-    public abstract String getRole();
+    public abstract String getRole();      // polymorphism: each subclass answers differently
     public abstract String toFileLine();
     public abstract String describe();
 }

@@ -1,76 +1,58 @@
-import java.util.ArrayList;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.HashSet;
+import java.util.stream.Collectors;
 
 /**
- * One skill on a profile: its name, a level from 1 to 5, and the IDs of the
- * people who endorsed it.
+ * One skill on a profile: name, level 1-5, and the set of people who endorsed it. (Owner: Member 1)
+ * The file form encodes the name with Base64, so skill names may now safely contain
+ * # , : ; | (fixes the "unresolved" file-format limitation in the progress report).
  */
 public class Skill {
     private String name;
     private int level;
-    private ArrayList endorsers = new ArrayList();   // IDs (Strings) of people who endorsed this skill
+    private HashSet<String> endorsers = new HashSet<>(); // a Set so nobody can endorse twice
 
     public Skill(String name, int level) {
         this.name = clean(name);
-        setLevel(level);
+        this.level = Math.max(1, Math.min(5, level));   // clamped here so no method call escapes the constructor
     }
 
-    /**
-     * Removes the characters that the save file uses as separators.
-     *
-     * @param text the text typed by the user
-     * @return the same text without # , : ; | characters
-     */
-    public static String clean(String text) {
-        String result = text.trim();
-        String bad = "#,:;|";
-        for (int i = 0; i < bad.length(); i++) {
-            result = result.replace(bad.charAt(i), ' ');
-        }
-        return result.trim();
+    /** Trims the text. (The old version also had to delete , : ; | because the V1 text file
+     *  could not store them; the V2 Base64 format can, so only trimming remains.) */
+    public static String clean(String s) {
+        return s == null ? "" : s.trim();
     }
 
     public String getName() { return name; }
     public int getLevel() { return level; }
-
-    public void setLevel(int level) {
-        if (level < 1) level = 1;
-        if (level > 5) level = 5;
-        this.level = level;
-    }
-
+    public void setLevel(int level) { this.level = Math.max(1, Math.min(5, level)); }
     public int getEndorsements() { return endorsers.size(); }
+    public boolean endorse(String fromId) { return endorsers.add(fromId); }
+    public boolean endorsedBy(String personId) { return endorsers.contains(personId); }
 
-    /**
-     * Adds an endorsement.
-     *
-     * @param fromId ID of the person endorsing
-     * @return false if this person already endorsed the skill
-     */
-    public boolean endorse(String fromId) {
-        if (endorsers.contains(fromId)) return false;
-        endorsers.add(fromId);
-        return true;
-    }
-
+    /** File form: Base64(name):level:endorser-ids — safe because Base64 never contains , : ; or |. */
     public String toFileString() {
-        String text = name + ":" + level + ":";
-        for (int i = 0; i < endorsers.size(); i++) {
-            if (i > 0) text += ";";
-            text += (String) endorsers.get(i);
-        }
-        return text;
+        return Base64.getEncoder().encodeToString(name.getBytes(StandardCharsets.UTF_8))
+                + ":" + level + ":" + String.join(";", endorsers);
     }
 
-    public static Skill fromFileString(String text) {
-        String[] parts = text.split(":");
-        Skill s = new Skill(parts[0], Integer.parseInt(parts[1]));
-        if (parts.length > 2) {
-            String[] ids = parts[2].split(";");
-            for (int i = 0; i < ids.length; i++) s.endorsers.add(ids[i]);
+    public static Skill fromFileString(String text, boolean decodeFields) {
+        String[] p = text.split(":", -1);
+        String nameField = decodeFields ? FileHandler.dec(p[0]) : p[0];
+        Skill s = new Skill(nameField, Integer.parseInt(p[1]));
+        if (p.length > 2 && !p[2].isEmpty()) {
+            for (String e : p[2].split(";")) s.endorsers.add(e);
         }
         return s;
     }
 
+    /** Convenience overload used by older call sites: fields are decoded. */
+    public static Skill fromFileString(String text) {
+        return fromFileString(text, true);
+    }
+
+    @Override
     public String toString() {
         return name + " (level " + level + "/5, " + getEndorsements() + " endorsements)";
     }

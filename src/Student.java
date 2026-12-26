@@ -1,6 +1,4 @@
-/**
- * A learner who wants a mentor.
- */
+/** A learner who wants a mentor. (Owner: Member 1) */
 public class Student extends Person {
     private int experience;          // 1 (beginner) to 5 (advanced)
     private String goalSkill = "";
@@ -8,40 +6,30 @@ public class Student extends Person {
 
     public Student(String id, String name, String email, int experience) {
         super(id, name, email);
-        setExperience(experience);
-    }
-
-    /** Cascading constructor: a new student starts as a beginner. */
-    public Student(String id, String name, String email) {
-        this(id, name, email, 1);
+        this.experience = Math.max(1, Math.min(5, experience));
     }
 
     public int getExperience() { return experience; }
-
-    public void setExperience(int experience) {
-        if (experience < 1) experience = 1;
-        if (experience > 5) experience = 5;
-        this.experience = experience;
-    }
-
+    public void setExperience(int e) { experience = Math.max(1, Math.min(5, e)); }
     public String getGoalSkill() { return goalSkill; }
-    public void setGoalSkill(String goalSkill) { this.goalSkill = Skill.clean(goalSkill); }
+    public void setGoalSkill(String g) { goalSkill = Skill.clean(g); }
     public int getCompletedSessions() { return completedSessions; }
-    public void setCompletedSessions(int completedSessions) { this.completedSessions = completedSessions; }
+    public void setCompletedSessions(int c) { completedSessions = c; }
     public void addSession() { completedSessions++; }
 
-    public String getRole() { return "Student"; }
+    @Override public String getRole() { return "Student"; }
 
+    @Override
     public String toFileLine() {
-        return "S#" + getId() + "#" + getName() + "#" + getEmail() + "#" + experience + "#"
-                + goalSkill + "#" + completedSessions + "#" + skillsToFile();
+        // Name and goal are Base64-encoded by FileHandler so any characters are safe in the file.
+        return "S|" + getId() + "|" + FileHandler.enc(getName()) + "|" + getEmail() + "|" + experience + "|"
+                + FileHandler.enc(goalSkill) + "|" + completedSessions + "|" + skillsToFile();
     }
 
+    @Override
     public String describe() {
-        String goal = goalSkill;
-        if (goal.length() == 0) goal = "(not set)";
         return "[Student] " + getId() + " - " + getName() + " (" + getEmail() + ")\n"
-                + "   Experience: " + experience + "/5 | Goal: " + goal
+                + "   Experience: " + experience + "/5 | Goal: " + (goalSkill.isEmpty() ? "(not set)" : goalSkill)
                 + " | Sessions attended: " + completedSessions + "\n   Skills: " + skillsToText();
     }
 }

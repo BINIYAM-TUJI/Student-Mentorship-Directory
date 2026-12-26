@@ -1,6 +1,4 @@
-/**
- * A mentor with limited capacity, ratings and a badge.
- */
+/** A mentor with limited capacity, ratings and a badge. (Owner: Member 1) */
 public class Mentor extends Person {
     private String availability;
     private int maxMentees;
@@ -11,39 +9,27 @@ public class Mentor extends Person {
 
     public Mentor(String id, String name, String email, String availability, int maxMentees) {
         super(id, name, email);
-        this.availability = Skill.clean(availability);
-        setMaxMentees(maxMentees);
-    }
-
-    /** Cascading constructor: used when a student is promoted to mentor. */
-    public Mentor(String id, String name, String email) {
-        this(id, name, email, "Flexible", 2);
+        this.availability = availability.trim();
+        this.maxMentees = Math.max(1, maxMentees);
     }
 
     public String getAvailability() { return availability; }
-    public void setAvailability(String availability) { this.availability = Skill.clean(availability); }
+    public void setAvailability(String a) { availability = a.trim(); }
     public int getMaxMentees() { return maxMentees; }
-
-    public void setMaxMentees(int maxMentees) {
-        if (maxMentees < 1) maxMentees = 1;
-        this.maxMentees = maxMentees;
-    }
-
+    public void setMaxMentees(int m) { maxMentees = Math.max(1, m); }
     public int getActiveMentees() { return activeMentees; }
-
-    public void setActiveMentees(int activeMentees) {
-        if (activeMentees < 0) activeMentees = 0;
-        this.activeMentees = activeMentees;
-    }
-
+    public void setActiveMentees(int a) { activeMentees = Math.max(0, a); }
     public int getTotalRating() { return totalRating; }
-    public void setTotalRating(int totalRating) { this.totalRating = totalRating; }
+    public void setTotalRating(int t) { totalRating = t; }
     public int getRatingCount() { return ratingCount; }
-    public void setRatingCount(int ratingCount) { this.ratingCount = ratingCount; }
+    public void setRatingCount(int r) { ratingCount = r; }
     public int getCompletedSessions() { return completedSessions; }
-    public void setCompletedSessions(int completedSessions) { this.completedSessions = completedSessions; }
+    public void setCompletedSessions(int c) { completedSessions = c; }
 
     public boolean isFull() { return activeMentees >= maxMentees; }
+
+    /** True when the mentor can take one more mentee right now. */
+    public boolean canAccept() { return !isFull(); }
 
     public void addRating(int rating) {
         totalRating += rating;
@@ -52,25 +38,25 @@ public class Mentor extends Person {
     }
 
     public double getAverageRating() {
-        if (ratingCount == 0) return 0;
-        return (double) totalRating / ratingCount;
+        return ratingCount == 0 ? 0 : (double) totalRating / ratingCount;
     }
 
     public String getBadge() { return BadgeCalculator.badgeFor(this); }
 
-    public String getRole() { return "Mentor"; }
+    @Override public String getRole() { return "Mentor"; }
 
+    @Override
     public String toFileLine() {
-        return "M#" + getId() + "#" + getName() + "#" + getEmail() + "#" + availability + "#" + maxMentees + "#"
-                + activeMentees + "#" + totalRating + "#" + ratingCount + "#" + completedSessions + "#" + skillsToFile();
+        return "M|" + getId() + "|" + FileHandler.enc(getName()) + "|" + getEmail() + "|"
+                + FileHandler.enc(availability) + "|" + maxMentees + "|"
+                + activeMentees + "|" + totalRating + "|" + ratingCount + "|" + completedSessions + "|" + skillsToFile();
     }
 
+    @Override
     public String describe() {
-        String rating = "no ratings yet";
-        if (ratingCount > 0) rating = "" + (Math.round(getAverageRating() * 10) / 10.0);
         return "[Mentor] " + getId() + " - " + getName() + " (" + getEmail() + ") | Badge: " + getBadge() + "\n"
                 + "   Availability: " + availability + " | Capacity: " + activeMentees + "/" + maxMentees
-                + " | Avg rating: " + rating + " | Sessions: " + completedSessions
-                + "\n   Skills: " + skillsToText();
+                + " | Avg rating: " + (ratingCount == 0 ? "no ratings yet" : String.format("%.1f", getAverageRating()))
+                + " | Sessions: " + completedSessions + "\n   Skills: " + skillsToText();
     }
 }
